@@ -582,10 +582,7 @@ function classifyRecovery(
       eventReason: "workspace_list_unavailable",
     };
   }
-  if (
-    !workspaceProbe.names.has(naturalId) ||
-    workspaceProbe.exitedNames?.has(naturalId) === true
-  ) {
+  if (!workspaceProbe.names.has(naturalId) || workspaceProbe.exitedNames?.has(naturalId) === true) {
     return {
       kind: "skip",
       issue,
