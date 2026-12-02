@@ -57,7 +57,7 @@ runs:
     - name: Install tools from mise.toml
       uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
       with:
-        version: 2026.11.10
+        version: 2026.11.14
         install_args: node npm
       env:
         MISE_USE_VERSIONS_HOST: "false"
