@@ -718,6 +718,21 @@ describe(classifyEligibility, () => {
       expect(verdicts[0]).toMatchObject({ kind: "start", recovery: true });
     });
 
+    it("skips recovery when the matching workspace session has exited", () => {
+      const verdicts = classifyEligibility(
+        defaultArguments({
+          worktreeEntries: [hostEntryFor("repo-a", "team-1")],
+          workspaceProbe: {
+            kind: "ok",
+            names: new Set(["team-1"]),
+            exitedNames: new Set(["team-1"]),
+          },
+        }),
+      );
+
+      expect(verdicts[0]).toMatchObject({ kind: "skip", eventReason: "workspace_missing" });
+    });
+
     it("emits `workspace_missing` when the worktree exists but no live workspace matches", () => {
       const verdicts = classifyEligibility(
         defaultArguments({
