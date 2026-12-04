@@ -1,6 +1,6 @@
 {
   "name": "@clipboard-health/groundcrew",
-  "version": "4.53.5",
+  "version": "4.53.6",
   "description": "Linear-driven orchestrator that launches AI coding agents in git worktrees, with workspace lifecycle and usage tracking.",
   "keywords": [
     "agent",
@@ -83,23 +83,23 @@
     "@tsconfig/strictest": "2.0.9",
     "@types/node": "26.6.5",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
-    "@vitest/coverage-v8": "5.1.1",
-    "dependency-cruiser": "18.8.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "dependency-cruiser": "18.9.0",
     "husky": "9.1.7",
     "jscpd": "5.4.3",
-    "knip": "6.46.1",
-    "lint-staged": "17.6.1",
-    "markdownlint-cli2": "0.24.1",
+    "knip": "6.48.0",
+    "lint-staged": "17.6.2",
+    "markdownlint-cli2": "0.24.2",
     "nx": "23.2.1",
-    "oxfmt": "0.79.0",
+    "oxfmt": "0.80.0",
     "oxlint": "1.93.0",
-    "syncpack": "15.3.3",
+    "syncpack": "15.3.4",
     "tsrs": "0.21.0-ts7.1.0-beta",
-    "vite": "8.3.8",
-    "vitest": "5.1.1"
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
   },
   "engines": {
-    "node": "24.22.3",
+    "node": "24.23.0",
     "npm": "~11.21.3"
   },
   "nx": {
