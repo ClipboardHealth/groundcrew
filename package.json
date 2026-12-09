@@ -87,7 +87,7 @@
     "dependency-cruiser": "18.9.0",
     "husky": "9.1.7",
     "jscpd": "5.4.3",
-    "knip": "6.49.0",
+    "knip": "6.50.0",
     "lint-staged": "17.6.3",
     "markdownlint-cli2": "0.24.2",
     "nx": "23.2.1",
@@ -95,7 +95,7 @@
     "oxlint": "1.93.0",
     "syncpack": "15.3.5",
     "tsrs": "0.21.0-ts7.1.0-beta",
-    "vite": "8.4.0",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
   },
   "engines": {
