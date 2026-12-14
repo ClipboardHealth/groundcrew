@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { adapterRegistry } from "../lib/adapters/registry.ts";
 import { buildSources } from "../lib/buildSources.ts";
 import { loadConfig, type ResolvedConfig } from "../lib/config.ts";
 import { makeCmuxConfig } from "../testHelpers/cmuxConfig.ts";
@@ -204,6 +205,12 @@ function runState(overrides: Partial<RunState> = {}): RunState {
     ...overrides,
   };
 }
+
+// The partial buildSources mock still loads the real module, which starts the
+// adapter registry's dynamic imports; let them settle before teardown.
+afterAll(async () => {
+  await adapterRegistry;
+});
 
 describe(status, () => {
   let consoleLog: ConsoleCapture;

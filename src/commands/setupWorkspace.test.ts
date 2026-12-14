@@ -9,6 +9,7 @@ import { recordRunState } from "../lib/runState.ts";
 import { canonicalLinearIssue, canonicalShellIssue } from "../lib/testing/canonicalFixtures.ts";
 import { createBoard, type Board } from "../lib/board.ts";
 import type * as boardModule from "../lib/board.ts";
+import { adapterRegistry } from "../lib/adapters/registry.ts";
 import { buildSources } from "../lib/buildSources.ts";
 import type * as buildSourcesModule from "../lib/buildSources.ts";
 import type { BoardState, Issue } from "../lib/taskSource.ts";
@@ -384,6 +385,10 @@ async function waitForClearanceSleep(input: Parameters<typeof ensureClearance>[0
   }
   await clearanceSleep(1000);
 }
+
+afterAll(async () => {
+  await adapterRegistry;
+});
 
 describe(setupWorkspace, () => {
   beforeEach(() => {

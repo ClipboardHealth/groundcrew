@@ -4,6 +4,7 @@ import path from "node:path";
 
 import type { AdapterContext } from "../lib/adapterDefinition.ts";
 import { createTodoTxtTaskSource } from "../lib/adapters/todo-txt/source.ts";
+import { adapterRegistry } from "../lib/adapters/registry.ts";
 import { buildSources, sourcesFromConfig } from "../lib/buildSources.ts";
 import { loadConfig, type ResolvedConfig } from "../lib/config.ts";
 import { findPullRequestsForBranch, type PullRequestSummary } from "../lib/pullRequests.ts";
@@ -156,6 +157,12 @@ function pullRequest(overrides: Partial<PullRequestSummary> = {}): PullRequestSu
 function makeAdapterContext(config: ResolvedConfig): AdapterContext {
   return { globalConfig: config };
 }
+
+// The partial buildSources mock still loads the real module, which starts the
+// adapter registry's dynamic imports; let them settle before teardown.
+afterAll(async () => {
+  await adapterRegistry;
+});
 
 describe("crew task list", () => {
   beforeEach(() => {
