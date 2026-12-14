@@ -1,5 +1,6 @@
 /* eslint-disable no-template-curly-in-string -- ${id}-style placeholders are intentional shell substitution literals, not JS template expressions */
 
+import { adapterRegistry } from "../lib/adapters/registry.ts";
 import { buildSources, sourcesFromConfig } from "../lib/buildSources.ts";
 import { loadConfig, type ResolvedConfig } from "../lib/config.ts";
 import type { TaskSource } from "../lib/taskSource.ts";
@@ -95,6 +96,12 @@ const SHELL_RAW_CREATE_VALIDATE = {
     validate: "./validate.sh",
   },
 };
+
+// The partial buildSources mock still loads the real module, which starts the
+// adapter registry's dynamic imports; let them settle before teardown.
+afterAll(async () => {
+  await adapterRegistry;
+});
 
 describe("sourceCli dispatch", () => {
   it("throws with usage for an unknown subcommand", async () => {
