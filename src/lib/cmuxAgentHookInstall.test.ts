@@ -73,6 +73,22 @@ describe(installCmuxAgentHooks, () => {
     );
   });
 
+  it("skips quietly on cmux 2.0, which removed `cmux hooks`", () => {
+    runCommandMock.mockImplementation(() => {
+      throw new Error("Command failed: cmux hooks codex install --yes\nExit status: 2", {
+        cause: { stderr: 'cmux: unknown resource scope "hooks".' },
+      });
+    });
+
+    installCmuxAgentHooks({ agent: "codex", configDir: "/tmp/gc-codex-home" });
+
+    expect(logEventMock).toHaveBeenCalledWith(
+      "cmux-agent-hooks-install",
+      expect.objectContaining({ agent: "codex", outcome: "skipped" }),
+    );
+    expect(writeErrorMock).not.toHaveBeenCalled();
+  });
+
   it("skips the install and logs outcome=skipped for an agent with no registered config relocation", () => {
     installCmuxAgentHooks({ agent: "claude", configDir: "/tmp/gc-claude-home" });
 

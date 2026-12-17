@@ -1,4 +1,9 @@
-import { parseCmuxStatusLines, readCmuxStatus, writeCmuxStatus } from "./cmuxStatusFields.ts";
+import {
+  parseCmuxStatusJson,
+  parseCmuxStatusLines,
+  readCmuxStatus,
+  writeCmuxStatus,
+} from "./cmuxStatusFields.ts";
 import type { RunCommandOptions } from "./commandRunner.ts";
 
 type RunCommandAsyncMock = (
@@ -57,6 +62,37 @@ describe(parseCmuxStatusLines, () => {
 
   it("returns an empty map for empty output", () => {
     expect(parseCmuxStatusLines("")).toStrictEqual(new Map());
+  });
+});
+
+describe(parseCmuxStatusJson, () => {
+  it("maps each entry's key to its whole text", () => {
+    const output = JSON.stringify([
+      {
+        entries: [
+          { key: "crew_stage", text: "peer review", icon: null, color: null },
+          { key: "crew_ticket", text: "TG-1", icon: "x", color: null },
+        ],
+        workspace_id: "ws_1",
+      },
+    ]);
+
+    expect(parseCmuxStatusJson(output)).toStrictEqual(
+      new Map([
+        ["crew_stage", "peer review"],
+        ["crew_ticket", "TG-1"],
+      ]),
+    );
+  });
+
+  it("returns an empty map when cmux lists no workspace", () => {
+    expect(parseCmuxStatusJson("[]")).toStrictEqual(new Map());
+  });
+
+  it("throws on output that is not a status list", () => {
+    expect(() => parseCmuxStatusJson(JSON.stringify({ entries: "nope" }))).toThrow(
+      /expected array/,
+    );
   });
 });
 

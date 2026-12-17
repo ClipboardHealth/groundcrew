@@ -7,7 +7,9 @@
  * with their own priorities, so a shared untyped-key helper would weaken both.
  */
 
-import { runWorkspaceCommand } from "./workspaceAdapter.ts";
+import { z } from "zod";
+
+import { runCmux } from "./cmuxCli.ts";
 
 /**
  * Shared by `cmuxAdapter.ts` (writes it once, from the task id, the moment a
@@ -36,7 +38,7 @@ export interface CmuxStatusWrite {
 }
 
 /**
- * Parses `cmux list-status`'s `key=value [attr=val ...]` lines into a
+ * Parses pre-2.0 `cmux list-status`'s `key=value [attr=val ...]` lines into a
  * key -> value map. A value is the token immediately after `=`, up to the
  * next whitespace — matching the retired bash poller's `sed` extraction, so
  * the two stay byte-for-byte comparable during cutover.
@@ -65,39 +67,64 @@ export async function readCmuxStatus(
   workspaceId: string,
   signal?: AbortSignal,
 ): Promise<Map<string, string>> {
-  const output = await runWorkspaceCommand(
-    "cmux",
-    ["list-status", "--workspace", workspaceId],
+  const { dialect, output } = await runCmux(
+    {
+      legacy: ["list-status", "--workspace", workspaceId],
+      resource: ["--json", "workspace", workspaceId, "status", "list"],
+    },
     signal,
   );
-  return parseCmuxStatusLines(output);
+  return dialect === "legacy" ? parseCmuxStatusLines(output) : parseCmuxStatusJson(output);
 }
 
-/** Sets `write.key`, or clears it when `write.value` is empty. */
+const cmuxStatusListSchema = z.array(
+  z.object({
+    entries: z.array(z.object({ key: z.string(), text: z.string() })),
+  }),
+);
+
+/**
+ * Parses cmux 2.0's `--json workspace <id> status list` output into a
+ * key -> value map. Unlike the legacy line format, the JSON carries each
+ * value whole, spaces included.
+ */
+export function parseCmuxStatusJson(output: string): Map<string, string> {
+  const [record] = cmuxStatusListSchema.parse(JSON.parse(output));
+  return new Map(record?.entries.map((entry) => [entry.key, entry.text]));
+}
+
+/**
+ * Sets `write.key`, or clears it when `write.value` is empty. cmux 2.0 has no
+ * status priority, so `write.priority` applies only on pre-2.0 cmux.
+ */
 export async function writeCmuxStatus(
   workspaceId: string,
   write: CmuxStatusWrite,
   signal?: AbortSignal,
 ): Promise<void> {
   if (write.value.length === 0) {
-    await runWorkspaceCommand(
-      "cmux",
-      ["clear-status", write.key, "--workspace", workspaceId],
+    await runCmux(
+      {
+        legacy: ["clear-status", write.key, "--workspace", workspaceId],
+        resource: ["workspace", workspaceId, "status", "clear", write.key],
+      },
       signal,
     );
     return;
   }
-  await runWorkspaceCommand(
-    "cmux",
-    [
-      "set-status",
-      write.key,
-      write.value,
-      "--priority",
-      String(write.priority),
-      "--workspace",
-      workspaceId,
-    ],
+  await runCmux(
+    {
+      legacy: [
+        "set-status",
+        write.key,
+        write.value,
+        "--priority",
+        String(write.priority),
+        "--workspace",
+        workspaceId,
+      ],
+      resource: ["workspace", workspaceId, "status", "set", write.key, write.value],
+    },
     signal,
   );
 }

@@ -59,6 +59,22 @@ describe(listCmuxWorkspaceSummaries, () => {
     ]);
   });
 
+  it("reads cmux 2.0's bare array, with the title in name and the marker under extra", async () => {
+    runCommandMock.mockResolvedValue(
+      JSON.stringify([
+        { id: "ws_1", name: "Work on TEAM-1", extra: { description: "groundcrew:team-1" } },
+        { id: "ws_2", name: "Home", extra: { key: "k" } },
+        { id: "ws_3", name: "" },
+        { id: "ws_4", name: null },
+      ]),
+    );
+
+    await expect(listCmuxWorkspaceSummaries()).resolves.toStrictEqual([
+      { id: "ws_1", taskId: "team-1", title: "Work on TEAM-1", currentDirectory: undefined },
+      { id: "ws_2", taskId: "Home", title: "Home", currentDirectory: undefined },
+    ]);
+  });
+
   it("returns undefined when the underlying cmux list call fails", async () => {
     runCommandMock.mockRejectedValue(new Error("cmux not on PATH"));
 
