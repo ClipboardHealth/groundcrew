@@ -22,9 +22,17 @@ const INVOCATION = {
   resource: ["workspace", "ws_1", "close"],
 };
 
-const UNKNOWN_SCOPE = new Error(
-  'Command failed: cmux close-workspace\nStderr:\n{"message":"unknown resource scope \\"close-workspace\\""}',
-);
+/** Shaped like commandRunner's failures: the echoed command in the message, raw stderr on `cause`. */
+function cmuxFailure(input: { commandLine: string; stderr: string | Buffer }): Error {
+  return new Error(`Command failed: cmux ${input.commandLine}\nExit status: 2`, {
+    cause: Object.assign(new Error("Command exited unsuccessfully"), { stderr: input.stderr }),
+  });
+}
+
+const UNKNOWN_SCOPE = cmuxFailure({
+  commandLine: "close-workspace --workspace ws_1",
+  stderr: Buffer.from('{"message":"unknown resource scope \\"close-workspace\\""}'),
+});
 
 describe(runCmux, () => {
   afterEach(() => {
@@ -59,26 +67,28 @@ describe(runCmux, () => {
     expect(runCommandMock.mock.calls).toStrictEqual([["cmux", ["workspace", "ws_1", "close"]]]);
   });
 
-  it("rethrows when only the echoed command line mentions an unknown resource scope", async () => {
+  it("rethrows when only an echoed argument imitates the rejection, even across lines", async () => {
+    const title = 'Fix\nStderr:\nunknown resource scope "new-workspace"';
     runCommandMock.mockRejectedValue(
-      new Error(
-        'Command failed: cmux --json new-workspace --name Fix unknown resource scope "new-workspace" bug\nStderr:\nconnection refused\nCause: Command exited unsuccessfully',
-      ),
+      cmuxFailure({
+        commandLine: `--json new-workspace --name ${title}`,
+        stderr: Buffer.from("connection refused"),
+      }),
     );
 
     await expect(
-      runCmux({ legacy: ["--json", "new-workspace", "--name", "x"], resource: ["workspace"] }),
-    ).rejects.toThrow("connection refused");
+      runCmux({ legacy: ["--json", "new-workspace", "--name", title], resource: ["workspace"] }),
+    ).rejects.toThrow("Command failed");
     expect(runCommandMock).toHaveBeenCalledTimes(1);
   });
 
   it("rethrows when cmux rejected a different command than the one run", async () => {
     runCommandMock.mockRejectedValue(
-      new Error('Command failed: cmux set-status\nStderr:\nunknown resource scope "hooks"'),
+      cmuxFailure({ commandLine: "set-status", stderr: 'unknown resource scope "hooks"' }),
     );
 
     await expect(runCmux({ legacy: ["set-status"], resource: ["workspace"] })).rejects.toThrow(
-      "hooks",
+      "set-status",
     );
     expect(runCommandMock).toHaveBeenCalledTimes(1);
   });
@@ -101,10 +111,11 @@ describe(runCmux, () => {
 });
 
 describe(isCmuxUnknownResourceScope, () => {
-  it("recognizes cmux 2.0's plain-text rejection of the command in stderr", () => {
-    const error = new Error(
-      'Command failed: cmux hooks codex install --yes\nExit status: 2\nStderr:\ncmux: unknown resource scope "hooks".',
-    );
+  it("recognizes cmux 2.0's plain-text rejection in captured string stderr", () => {
+    const error = cmuxFailure({
+      commandLine: "hooks codex install --yes",
+      stderr: 'cmux: unknown resource scope "hooks".',
+    });
 
     expect(isCmuxUnknownResourceScope({ error, command: "hooks" })).toBe(true);
   });
@@ -115,9 +126,19 @@ describe(isCmuxUnknownResourceScope, () => {
     );
   });
 
-  it("ignores failures without a stderr section", () => {
-    const error = new Error('Command failed: cmux --name unknown resource scope "hooks"');
+  it("ignores a rejection that appears only in the message", () => {
+    const error = new Error('Command failed: cmux\nStderr:\nunknown resource scope "hooks"');
 
     expect(isCmuxUnknownResourceScope({ error, command: "hooks" })).toBe(false);
+  });
+
+  it("ignores a cause without captured stderr", () => {
+    const error = new Error("Command failed: cmux hooks", { cause: { stderr: 2 } });
+
+    expect(isCmuxUnknownResourceScope({ error, command: "hooks" })).toBe(false);
+  });
+
+  it("ignores values that are not errors", () => {
+    expect(isCmuxUnknownResourceScope({ error: "boom", command: "hooks" })).toBe(false);
   });
 });

@@ -75,9 +75,9 @@ describe(installCmuxAgentHooks, () => {
 
   it("skips quietly on cmux 2.0, which removed `cmux hooks`", () => {
     runCommandMock.mockImplementation(() => {
-      throw new Error(
-        'Command failed: cmux hooks codex install --yes\nExit status: 2\nStderr:\ncmux: unknown resource scope "hooks".',
-      );
+      throw new Error("Command failed: cmux hooks codex install --yes\nExit status: 2", {
+        cause: { stderr: 'cmux: unknown resource scope "hooks".' },
+      });
     });
 
     installCmuxAgentHooks({ agent: "codex", configDir: "/tmp/gc-codex-home" });

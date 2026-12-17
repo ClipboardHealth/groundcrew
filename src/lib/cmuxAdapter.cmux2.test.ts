@@ -60,9 +60,13 @@ class FakeCmux2 {
     const words = arguments_.filter((word) => word !== "--json");
     const [scope, ...rest] = words;
     if (scope !== undefined && LEGACY_COMMANDS.has(scope)) {
-      throw new Error(
-        `Command failed: cmux ${arguments_.join(" ")}\nExit status: 2\nStderr:\n{"code":"usage.invalid","message":"unknown resource scope \\"${scope}\\"."}`,
-      );
+      throw new Error(`Command failed: cmux ${arguments_.join(" ")}\nExit status: 2`, {
+        cause: {
+          stderr: Buffer.from(
+            `{"code":"usage.invalid","message":"unknown resource scope \\"${scope}\\"."}`,
+          ),
+        },
+      });
     }
     if (scope !== "workspace") {
       throw new Error(`fake cmux: unexpected command ${words.join(" ")}`);
