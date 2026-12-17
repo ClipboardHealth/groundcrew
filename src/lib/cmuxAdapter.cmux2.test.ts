@@ -52,6 +52,7 @@ class FakeCmux2 {
   public readonly calls: string[][] = [];
   public failDescriptionUpdate = false;
   public failClose = false;
+  public onDescriptionUpdate: (() => void) | undefined;
   private nextId = 1;
 
   public run(arguments_: readonly string[]): string {
@@ -103,6 +104,7 @@ class FakeCmux2 {
       return "";
     }
     if (verb === "update") {
+      this.onDescriptionUpdate?.();
       if (this.failDescriptionUpdate) {
         throw new Error("Command failed: cmux workspace update\nupdate refused");
       }
@@ -144,7 +146,15 @@ describe("cmux adapter on the cmux 2.0 CLI", () => {
 
   beforeEach(() => {
     cmux = new FakeCmux2();
-    runCommandMock.mockImplementation(async (_command, arguments_) => cmux.run(arguments_));
+    // Like runCommandAsync, refuse to start a command whose signal already aborted.
+    runCommandMock.mockImplementation(async (_command, arguments_, options) => {
+      if (options?.signal?.aborted === true) {
+        throw new Error(
+          `Command failed: cmux ${arguments_.join(" ")}\nCommand aborted before start`,
+        );
+      }
+      return cmux.run(arguments_);
+    });
   });
 
   afterEach(() => {
@@ -216,6 +226,22 @@ describe("cmux adapter on the cmux 2.0 CLI", () => {
 
     await expect(
       cmuxAdapter.open({ name: "TEAM-1", displayName: "Title", cwd: "/work", command: "x" }),
+    ).rejects.toThrow("update refused");
+    expect(cmux.workspaces).toStrictEqual([]);
+  });
+
+  it("still closes the unmarked workspace when shutdown aborts the launch during the stamp", async () => {
+    const controller = new AbortController();
+    cmux.failDescriptionUpdate = true;
+    cmux.onDescriptionUpdate = () => {
+      controller.abort();
+    };
+
+    await expect(
+      cmuxAdapter.open(
+        { name: "TEAM-1", displayName: "Title", cwd: "/work", command: "x" },
+        controller.signal,
+      ),
     ).rejects.toThrow("update refused");
     expect(cmux.workspaces).toStrictEqual([]);
   });

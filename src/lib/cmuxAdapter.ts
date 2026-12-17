@@ -150,6 +150,8 @@ function cmuxDescriptionFor(taskId: string): string {
  * workspace again once its title differs from the task id, so a failed stamp
  * closes the new workspace and fails the launch rather than strand it.
  */
+const MARKER_ROLLBACK_TIMEOUT_MS = 10_000;
+
 async function stampCmuxDescription(input: {
   workspaceId: string;
   description: string;
@@ -165,7 +167,9 @@ async function stampCmuxDescription(input: {
     );
   } catch (error) {
     try {
-      await closeCmuxWorkspace(workspaceId, signal);
+      // A fresh deadline: when shutdown aborted the update, `signal` is already
+      // aborted and would stop the close before it starts.
+      await closeCmuxWorkspace(workspaceId, AbortSignal.timeout(MARKER_ROLLBACK_TIMEOUT_MS));
     } catch (closeError) {
       log(
         `cmux workspace ${workspaceId} for ${taskId} has no task marker and could not be closed (${errorMessage(closeError)}); close it in cmux by hand.`,

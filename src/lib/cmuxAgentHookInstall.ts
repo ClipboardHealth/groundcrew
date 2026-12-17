@@ -36,7 +36,7 @@ export function installCmuxAgentHooks(input: { agent: string; configDir: string 
     });
     logEvent(CMUX_HOOKS_INSTALL_EVENT, { ...logContext, outcome: "installed" });
   } catch (error) {
-    if (isCmuxUnknownResourceScope(error)) {
+    if (isCmuxUnknownResourceScope({ error, command: "hooks" })) {
       logEvent(CMUX_HOOKS_INSTALL_EVENT, { ...logContext, outcome: "skipped" });
       return;
     }
