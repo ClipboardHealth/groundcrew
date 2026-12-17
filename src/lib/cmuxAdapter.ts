@@ -4,6 +4,9 @@
  * per-workspace status pill, which `open` applies best-effort.
  */
 
+import { z } from "zod";
+
+import { runCmux } from "./cmuxCli.ts";
 import { TICKET_KEY, TICKET_PRIORITY, writeCmuxStatus } from "./cmuxStatusFields.ts";
 import { deriveTicket } from "./prStageRules.ts";
 import {
@@ -17,34 +20,51 @@ import { debug, errorMessage, log, logEvent } from "./util.ts";
 
 export const cmuxAdapter: Adapter = {
   async open(spec, signal) {
-    let output: string;
+    const title = spec.displayName ?? spec.name;
+    const description = cmuxDescriptionFor(spec.name);
+    let created: Awaited<ReturnType<typeof runCmux>>;
     try {
-      output = await runWorkspaceCommand(
-        "cmux",
-        [
-          "--json",
-          "new-workspace",
-          "--name",
-          spec.displayName ?? spec.name,
-          "--cwd",
-          spec.cwd,
-          "--command",
-          spec.command,
-          "--description",
-          cmuxDescriptionFor(spec.name),
-        ],
+      created = await runCmux(
+        {
+          legacy: [
+            "--json",
+            "new-workspace",
+            "--name",
+            title,
+            "--cwd",
+            spec.cwd,
+            "--command",
+            spec.command,
+            "--description",
+            description,
+          ],
+          resource: [
+            "--json",
+            "workspace",
+            "create",
+            "--name",
+            title,
+            "--cwd",
+            spec.cwd,
+            "--shell",
+            spec.command,
+          ],
+        },
         signal,
       );
     } catch (error) {
       await closeWorkspaceLeakedByFailedOpen(error, spec.name, signal);
       throw error;
     }
-    const workspaceId = extractCmuxOpenId(output);
+    const workspaceId = extractCmuxOpenId(created.output);
     if (workspaceId === undefined) {
       log(
-        `cmux new-workspace returned unrecognized output for ${spec.name}; if a workspace was created, run 'cmux close-workspace' manually.`,
+        `cmux returned unrecognized output creating the workspace for ${spec.name}; if a workspace was created, close it in cmux by hand.`,
       );
-      throw new Error(`Unexpected cmux output: ${output}`);
+      throw new Error(`Unexpected cmux output: ${created.output}`);
+    }
+    if (created.dialect === "resource") {
+      await stampCmuxDescription({ workspaceId, description, taskId: spec.name, signal });
     }
     if (spec.url !== undefined) {
       await applyCmuxStatusBestEffort({
@@ -85,7 +105,7 @@ export const cmuxAdapter: Adapter = {
       // cmux v2 `workspace.close` rejects titles, so forwarding `name`
       // would always fail. The list failure has already been logged by
       // `listCmuxRaw`; bail rather than guarantee a downstream error.
-      debug(`cmux close-workspace skipped for ${name}: workspace list failed, no usable id`);
+      debug(`cmux workspace close skipped for ${name}: workspace list failed, no usable id`);
       return { kind: "unavailable" };
     }
     const matches = raw.filter((ws) => cmuxTaskId(ws) === name);
@@ -112,16 +132,47 @@ export const cmuxAdapter: Adapter = {
 };
 
 /**
- * Stable per-workspace task-id marker stamped into cmux's `description` at
- * creation. Identity keys on this, not the title — a user renaming a panel
- * must not make crew lose track of the workspace. cmux exposes no
- * set-description RPC (settable only at creation), so legacy workspaces carry
- * `description: null`; `cmuxTaskId` falls back to the title for those.
+ * Stable per-workspace task-id marker stamped into cmux's `description` when
+ * crew creates the workspace. Identity keys on this, not the title — a user
+ * renaming a panel must not make crew lose track of the workspace. Workspaces
+ * created before the marker existed carry no description; `cmuxTaskId` falls
+ * back to the title for those.
  */
 const CMUX_DESCRIPTION_MARKER_PREFIX = "groundcrew:";
 
 function cmuxDescriptionFor(taskId: string): string {
   return `${CMUX_DESCRIPTION_MARKER_PREFIX}${taskId}`;
+}
+
+/**
+ * cmux 2.0 cannot set a description at creation, so `open` stamps the
+ * identity marker right after. Without the marker crew cannot find the
+ * workspace again once its title differs from the task id, so a failed stamp
+ * closes the new workspace and fails the launch rather than strand it.
+ */
+async function stampCmuxDescription(input: {
+  workspaceId: string;
+  description: string;
+  taskId: string;
+  signal?: AbortSignal | undefined;
+}): Promise<void> {
+  const { workspaceId, description, taskId, signal } = input;
+  try {
+    await runWorkspaceCommand(
+      "cmux",
+      ["workspace", workspaceId, "update", "--description", description],
+      signal,
+    );
+  } catch (error) {
+    try {
+      await closeCmuxWorkspace(workspaceId, signal);
+    } catch (closeError) {
+      log(
+        `cmux workspace ${workspaceId} for ${taskId} has no task marker and could not be closed (${errorMessage(closeError)}); close it in cmux by hand.`,
+      );
+    }
+    throw error;
+  }
 }
 
 function cmuxTaskId(ws: CmuxRawWorkspace): string {
@@ -144,37 +195,47 @@ interface CmuxRawWorkspace {
   currentDirectory?: string;
 }
 
+const cmuxListedWorkspaceSchema = z.object({
+  /** Pre-2.0 cmux. */
+  title: z.string().nullish(),
+  /** cmux 2.0. */
+  name: z.string().nullish(),
+  ref: z.string().optional(),
+  id: z.string().optional(),
+  /** Pre-2.0 cmux. */
+  description: z.string().nullish(),
+  /** cmux 2.0 keeps the description under `extra`. */
+  extra: z.object({ description: z.string().nullish() }).nullish(),
+  current_directory: z.string().optional(),
+});
+
+/** Pre-2.0 cmux wraps the list in `{ workspaces }`; cmux 2.0 prints the bare array. */
+const cmuxWorkspaceListSchema = z.union([
+  z.array(cmuxListedWorkspaceSchema),
+  z
+    .object({ workspaces: z.array(cmuxListedWorkspaceSchema).default([]) })
+    .transform((list) => list.workspaces),
+]);
+
 function parseCmuxList(output: string): CmuxRawWorkspace[] {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- cmux --json workspace list always emits this shape
-  const parsed = JSON.parse(output) as {
-    workspaces?: Array<{
-      title?: string;
-      ref?: string;
-      id?: string;
-      description?: string | null;
-      current_directory?: string;
-    }>;
-  };
   const items: CmuxRawWorkspace[] = [];
-  /* v8 ignore next @preserve -- cmux always emits a workspaces field; default keeps the loop safe */
-  for (const ws of parsed.workspaces ?? []) {
-    if (typeof ws.title !== "string" || ws.title.length === 0) {
+  for (const ws of cmuxWorkspaceListSchema.parse(JSON.parse(output))) {
+    const title = ws.title ?? ws.name ?? "";
+    if (title.length === 0) {
       continue;
     }
     const id = pickCmuxId(ws);
     if (id === undefined) {
       debug(
-        `cmux workspace list returned workspace "${ws.title}" without a usable id or ref; skipping`,
+        `cmux workspace list returned workspace "${title}" without a usable id or ref; skipping`,
       );
       continue;
     }
     items.push({
-      title: ws.title,
+      title,
       id,
-      description: ws.description ?? null,
-      ...(typeof ws.current_directory === "string"
-        ? { currentDirectory: ws.current_directory }
-        : {}),
+      description: ws.description ?? ws.extra?.description ?? null,
+      ...(ws.current_directory === undefined ? {} : { currentDirectory: ws.current_directory }),
     });
   }
   return items;
@@ -187,7 +248,7 @@ function parseCmuxList(output: string): CmuxRawWorkspace[] {
  * available — cmux v2 `workspace.close` rejects titles, so we must never
  * forward `title` as a workspace handle.
  */
-function pickCmuxId(ws: { ref?: string; id?: string }): string | undefined {
+function pickCmuxId(ws: { ref?: string | undefined; id?: string | undefined }): string | undefined {
   if (typeof ws.id === "string" && ws.id.length > 0) {
     return ws.id;
   }
@@ -240,14 +301,15 @@ export async function listCmuxWorkspaceSummaries(
 
 function extractCmuxOpenId(output: string): string | undefined {
   try {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- cmux --json prints a workspace_id/ref object
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- cmux --json prints a workspace_id/ref object; cmux 2.0 nests it under `value`
     const parsed = JSON.parse(output) as {
+      value?: { workspace_id?: string };
       workspace_id?: string;
       workspace_ref?: string;
       id?: string;
       ref?: string;
     };
-    const uuid = parsed.workspace_id ?? parsed.id ?? "";
+    const uuid = parsed.value?.workspace_id ?? parsed.workspace_id ?? parsed.id ?? "";
     if (uuid.length > 0) {
       return uuid;
     }
@@ -325,20 +387,36 @@ async function applyCmuxStatusBestEffort(input: CmuxStatusInput): Promise<void> 
   }
 }
 
+/** cmux 2.0 has no `--format`; it stores the text as given. */
 async function applyCmuxStatus(input: Omit<CmuxStatusInput, "workspaceName">): Promise<void> {
-  const arguments_ = ["set-status", input.key, input.status.text];
   const { status } = input;
-  if (status.icon !== undefined) {
-    arguments_.push("--icon", status.icon);
-  }
-  if (status.color !== undefined) {
-    arguments_.push("--color", status.color);
-  }
-  if (input.format !== undefined) {
-    arguments_.push("--format", input.format);
-  }
-  arguments_.push("--workspace", input.workspaceId);
-  await runWorkspaceCommand("cmux", arguments_, input.signal);
+  const styling = [
+    ...(status.icon === undefined ? [] : ["--icon", status.icon]),
+    ...(status.color === undefined ? [] : ["--color", status.color]),
+  ];
+  await runCmux(
+    {
+      legacy: [
+        "set-status",
+        input.key,
+        status.text,
+        ...styling,
+        ...(input.format === undefined ? [] : ["--format", input.format]),
+        "--workspace",
+        input.workspaceId,
+      ],
+      resource: [
+        "workspace",
+        input.workspaceId,
+        "status",
+        "set",
+        input.key,
+        status.text,
+        ...styling,
+      ],
+    },
+    input.signal,
+  );
 }
 
 function cmuxTaskLinkText(url: string): string {
@@ -415,11 +493,17 @@ async function closeCmuxMatch(
 }
 
 async function closeCmuxWorkspace(workspaceId: string, signal?: AbortSignal): Promise<void> {
-  await runWorkspaceCommand("cmux", ["close-workspace", "--workspace", workspaceId], signal);
+  await runCmux(
+    {
+      legacy: ["close-workspace", "--workspace", workspaceId],
+      resource: ["workspace", workspaceId, "close"],
+    },
+    signal,
+  );
 }
 
 /**
- * cmux occasionally exits non-zero from `new-workspace` while still having
+ * cmux occasionally exits non-zero from workspace creation while still having
  * created the workspace (a known flake where it also lands in the wrong `--cwd`).
  * The id rides along in the failed command's captured output, so recover it and
  * close that exact workspace by id — a failed launch must not strand an orphan
@@ -443,17 +527,17 @@ async function closeWorkspaceLeakedByFailedOpen(
   try {
     await closeCmuxWorkspace(workspaceId, signal);
     debug(
-      `cmux new-workspace for ${name} exited non-zero but had created ${workspaceId}; closed the leaked workspace.`,
+      `cmux workspace creation for ${name} exited non-zero but had created ${workspaceId}; closed the leaked workspace.`,
     );
   } catch (closeError) {
     log(
-      `cmux new-workspace for ${name} exited non-zero and left workspace ${workspaceId}; automatic close failed (${errorMessage(closeError)}). Run 'cmux close-workspace --workspace ${workspaceId}' by hand.`,
+      `cmux workspace creation for ${name} exited non-zero and left workspace ${workspaceId}; automatic close failed (${errorMessage(closeError)}). Close it in cmux by hand.`,
     );
   }
 }
 
 /**
- * Recover the created workspace id from a failed `new-workspace`. Parse only
+ * Recover the created workspace id from a failed workspace creation. Parse only
  * the captured stdout slice of the command error's message (see
  * `normalizeCommandError`), never the whole message — matching against stderr
  * or the echoed command line risks grabbing an unrelated `workspace:N` and

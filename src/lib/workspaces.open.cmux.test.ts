@@ -616,7 +616,7 @@ describe("workspaces.open (cmux)", () => {
 
     const actual = logMock.mock.calls.map(([message]) => message).join("\n");
 
-    expect(actual).toContain("Run 'cmux close-workspace --workspace leaked-id' by hand.");
+    expect(actual).toContain("left workspace leaked-id; automatic close failed (close refused)");
     expect(actual).not.toContain("`");
   });
 

@@ -1,4 +1,5 @@
 import { agentConfigRelocation } from "./codexConfigRelocation.ts";
+import { isCmuxUnknownResourceScope } from "./cmuxCli.ts";
 import { runCommand } from "./commandRunner.ts";
 import { errorMessage, logEvent, styleWarning, writeError } from "./util.ts";
 
@@ -11,6 +12,9 @@ const CMUX_HOOKS_INSTALL_TIMEOUT_MS = 10_000;
  * whose hook activation reads `$CODEX_HOME/config.toml` + `hooks.json` rather
  * than an `agentArgs` flag — reports its lifecycle to the cmux sidebar the
  * same way Claude already does via `--settings`.
+ *
+ * cmux 2.0 removed `cmux hooks`; there the install logs a skip instead of
+ * warning on every launch.
  *
  * Never throws: an agent with no registered config relocation, a missing
  * `cmux` CLI, or a non-zero install exit all degrade to that agent simply
@@ -32,6 +36,10 @@ export function installCmuxAgentHooks(input: { agent: string; configDir: string 
     });
     logEvent(CMUX_HOOKS_INSTALL_EVENT, { ...logContext, outcome: "installed" });
   } catch (error) {
+    if (isCmuxUnknownResourceScope(error)) {
+      logEvent(CMUX_HOOKS_INSTALL_EVENT, { ...logContext, outcome: "skipped" });
+      return;
+    }
     const message = errorMessage(error);
     writeError(
       styleWarning(`groundcrew: cmux hooks install failed for ${input.agent}: ${message}`),
