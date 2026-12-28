@@ -1,3 +1,4 @@
+import { adapterRegistry } from "../lib/adapters/registry.ts";
 import type { ResolvedConfig } from "../lib/config.ts";
 import { canonicalLinearIssue, canonicalShellIssue } from "../lib/testing/canonicalFixtures.ts";
 import { makeBoard } from "../testHelpers/boardFixtures.ts";
@@ -119,6 +120,12 @@ function hostEntryFor(repository: string, task: string): WorktreeEntry {
     kind: "host",
   };
 }
+
+// Importing the dispatcher starts the adapter registry's dynamic imports; let
+// them settle before teardown.
+afterAll(async () => {
+  await adapterRegistry;
+});
 
 describe(createDispatcher, () => {
   let consoleLog: ConsoleCapture;
